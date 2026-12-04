@@ -176,6 +176,20 @@ async function organizer(user) {
     stats,
     list);
 
+  let armedPR = null;
+  async function delPR(ev, id) {
+    if (armedPR !== id) { armedPR = id; ev.currentTarget.textContent = 'Conferma eliminazione'; return; }
+    const { error } = await sb.rpc('elimina_pr_org', { p_id: id });
+    if (error) { msg.textContent = 'Non sono riuscito a eliminare. Riprova.'; return; }
+    armedPR = null;
+    load();
+  }
+  async function delGuest(id) {
+    const { error } = await sb.rpc('elimina_ospite_org', { p_id: id });
+    if (error) { msg.textContent = 'Non sono riuscito a rimuovere. Riprova.'; return; }
+    load();
+  }
+
   async function load() {
     const { data, error } = await sb.from('pr').select('id, nome, token, ref, ospiti(id, nome, email)').order('nome');
     if (error) return fail();
@@ -185,7 +199,9 @@ async function organizer(user) {
     stats.replaceChildren(stat(prs.length, 'PR'), stat(totG, 'ospiti in lista'), stat(totE, 'con email'));
     list.replaceChildren(...(prs.length
       ? prs.map(p => h('div', { class: 'card' },
-          h('h3', {}, p.nome + ' — ' + p.ospiti.length + ' in lista'),
+          h('div', { class: 'row' },
+            h('h3', { style: 'flex:1;margin:0' }, p.nome + ' — ' + p.ospiti.length + ' in lista'),
+            h('button', { class: 'ghost', on: { click: (ev) => delPR(ev, p.id) } }, 'Elimina PR')),
           h('div', { class: 'links' },
             linkNode('Link personale (per la PR)', BASE + '?t=' + p.token),
             linkNode('Link referral (per la gente)', BASE + '?r=' + p.ref)),
@@ -194,7 +210,8 @@ async function organizer(user) {
             p.ospiti.length
               ? p.ospiti.map(g => h('div', { class: 'guest' },
                   h('span', { class: 'name' }, g.nome),
-                  h('span', { class: 'muted' }, g.email || 'nessuna mail')))
+                  h('span', { class: 'muted' }, g.email || 'nessuna mail'),
+                  h('button', { class: 'ghost', on: { click: () => delGuest(g.id) } }, 'Rimuovi')))
               : h('p', { class: 'muted' }, 'Lista vuota.'))))
       : [h('p', { class: 'muted', style: 'margin-top:12px' }, 'Nessuna PR ancora. Creala qui sopra.')]));
   }
