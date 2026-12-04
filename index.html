@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>altrove — lista ospiti</title>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;900&family=Figtree:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#5e1229;--cream:#ecdccb;--cream2:#c9b29b;--card:#6f1b34;--line:#8a3350;}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--cream);font-family:Figtree,system-ui,sans-serif;min-height:100vh}
+.wrap{max-width:520px;margin:0 auto;padding:36px 20px 64px}
+.brand{text-align:center}
+.word{font-family:Archivo,system-ui,sans-serif;font-weight:900;font-size:64px;letter-spacing:-.045em;line-height:1;margin:0}
+.rule{height:3px;background:var(--cream);margin:10px 0 8px}
+.tag{font-size:17px;font-weight:500;margin:0;opacity:.92}
+h2{font-family:Archivo,system-ui,sans-serif;font-weight:700;font-size:22px;margin:30px 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-top:12px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+input[type=text],input[type=email]{flex:1 1 140px;min-width:0;background:transparent;border:1px solid var(--cream2);color:var(--cream);border-radius:10px;padding:12px;font:inherit;font-size:16px}
+input::placeholder{color:var(--cream2)}
+button{background:var(--cream);color:var(--bg);border:0;border-radius:10px;padding:12px 16px;font:inherit;font-weight:700;cursor:pointer;white-space:nowrap}
+button.ghost{background:transparent;color:var(--cream);border:1px solid var(--cream2);padding:7px 10px;font-weight:500;font-size:13px}
+.guest{display:flex;align-items:center;gap:8px;padding:10px 0;border-top:1px solid var(--line)}
+.name{flex:1;font-size:17px;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.muted{opacity:.78;font-size:14px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 8px;text-align:center}
+.stat b{display:block;font-family:Archivo,system-ui,sans-serif;font-size:26px;font-weight:900}
+.stat span{font-size:12px;opacity:.8}
+details summary{cursor:pointer;font-family:Archivo,system-ui,sans-serif;font-weight:700;font-size:17px;padding:2px 0 6px}
+.msg{margin:12px 0 0;font-size:14px;min-height:18px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:30px}
+.top h2{margin:0}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="brand">
+    <h1 class="word">altrove</h1>
+    <div class="rule"></div>
+    <p class="tag">un nuovo posto in cui trovarsi.</p>
+  </header>
+  <main id="app"><p class="muted" style="text-align:center;margin-top:40px">Caricamento…</p></main>
+</div>
+<script type="module">
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+
+const sb = createClient(
+  'https://fsajsjpyyghzyyebhszx.supabase.co',
+  'sb_publishable_eS-0IBWBzGgJMpCZ-EFvlA_0SRsca79'
+);
+const app = document.getElementById('app');
+
+// h(tag, props, ...children): costruisce il DOM; il testo va sempre come textContent.
+function h(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  Object.entries(props || {}).forEach(([k, v]) => {
+    if (k === 'class') e.className = v;
+    else if (k === 'on') Object.entries(v).forEach(([ev, fn]) => e.addEventListener(ev, fn));
+    else if (typeof v === 'boolean') e[k] = v;
+    else e.setAttribute(k, v);
+  });
+  kids.flat().forEach(c => {
+    if (c === null || c === undefined || c === false) return;
+    e.appendChild(c.nodeType ? c : document.createTextNode(String(c)));
+  });
+  return e;
+}
+const stat = (n, label) => h('div', { class: 'stat' }, h('b', {}, String(n)), h('span', {}, label));
+const logout = () => h('button', { class: 'ghost', on: { click: () => sb.auth.signOut() } }, 'Esci');
+const fail = () => app.replaceChildren(h('div', { class: 'card' }, 'Qualcosa è andato storto. Ricarica la pagina.'));
+
+/* ---------- accesso con link via mail ---------- */
+function renderLogin(sent) {
+  const emailInput = h('input', { type: 'email', name: 'email', placeholder: 'La tua email', autocomplete: 'email', required: true });
+  const msg = h('p', { class: 'msg' }, sent ? 'Ti ho mandato un link di accesso: aprilo dalla mail.' : '');
+  app.replaceChildren(
+    h('div', { class: 'card' },
+      h('p', { style: 'margin:0 0 10px' }, 'Accedi con la tua email per vedere la lista.'),
+      h('form', { on: { submit: async e => {
+        e.preventDefault();
+        const email = emailInput.value.trim();
+        if (!email) return;
+        const { error } = await sb.auth.signInWithOtp({
+          email,
+          options: { emailRedirectTo: window.location.href.split('#')[0] }
+        });
+        msg.textContent = error ? 'Non sono riuscito a mandare il link. Riprova.' : 'Ti ho mandato un link di accesso: aprilo dalla mail.';
+      } } },
+        h('div', { class: 'row' }, emailInput, h('button', { type: 'submit' }, 'Mandami il link')))),
+    msg);
+}
+
+/* ---------- ORGANIZZATORE: vede tutte le PR e tutti gli ospiti ---------- */
+async function organizer() {
+  const { data, error } = await sb.from('pr').select('id, nome, ospiti(id, nome, email)').order('nome');
+  if (error) return fail();
+  const prs = data || [];
+  const totG = prs.reduce((s, p) => s + p.ospiti.length, 0);
+  const totE = prs.reduce((s, p) => s + p.ospiti.filter(g => g.email).length, 0);
+  app.replaceChildren(
+    h('div', { class: 'top' }, h('h2', {}, 'Tutte le PR'), logout()),
+    h('div', { class: 'stats' }, stat(prs.length, 'PR'), stat(totG, 'ospiti in lista'), stat(totE, 'con email')),
+    ...(prs.length
+      ? prs.map(p => h('div', { class: 'card' },
+          h('details', { open: true },
+            h('summary', {}, `${p.nome} — ${p.ospiti.length} in lista`),
+            p.ospiti.length
+              ? p.ospiti.map(g => h('div', { class: 'guest' },
+                  h('span', { class: 'name' }, g.nome),
+                  h('span', { class: 'muted' }, g.email || 'nessuna mail')))
+              : h('p', { class: 'muted' }, 'Lista vuota.'))))
+      : [h('p', { class: 'muted', style: 'margin-top:12px' }, 'Nessuna PR ancora registrata.')]));
+}
+
+/* ---------- PR: vede e modifica solo la propria lista ---------- */
+async function prView(user) {
+  const { data: pr, error } = await sb.from('pr').select('id, nome').eq('id', user.id).maybeSingle();
+  if (error) return fail();
+  if (!pr) return askName(user);
+  return showGuests(pr);
+}
+
+function askName(user) {
+  const nameInput = h('input', { type: 'text', name: 'nome', placeholder: 'Il tuo nome', autocomplete: 'off' });
+  const msg = h('p', { class: 'msg' });
+  app.replaceChildren(
+    h('div', { class: 'top' }, h('h2', {}, 'Benvenuto/a'), logout()),
+    h('div', { class: 'card' },
+      h('p', { style: 'margin:0 0 10px' }, 'Come ti chiami?'),
+      h('form', { on: { submit: async e => {
+        e.preventDefault();
+        const nome = nameInput.value.trim();
+        if (!nome) return;
+        const { error } = await sb.from('pr').insert({ id: user.id, nome });
+        if (error) { msg.textContent = 'Non sono riuscito a salvare. Riprova.'; return; }
+        prView(user);
+      } } },
+        h('div', { class: 'row' }, nameInput, h('button', { type: 'submit' }, 'Entra')))),
+    msg);
+}
+
+async function showGuests(pr) {
+  const { data: guests, error } = await sb.from('ospiti').select('id, nome, email').eq('pr_id', pr.id).order('created_at');
+  if (error) return fail();
+  const nameInput = h('input', { type: 'text', name: 'nome', placeholder: 'Nome ospite', autocomplete: 'off' });
+  const emailInput = h('input', { type: 'email', name: 'email', placeholder: 'Email ospite', autocomplete: 'off' });
+  const msg = h('p', { class: 'msg' });
+  const list = guests || [];
+
+  app.replaceChildren(
+    h('div', { class: 'top' }, h('h2', {}, 'Ciao ' + pr.nome), logout()),
+    h('p', { class: 'muted', style: 'margin:0' }, list.length + ' in lista'),
+    h('div', { class: 'card' },
+      h('form', { on: { submit: async e => {
+        e.preventDefault();
+        const nome = nameInput.value.trim();
+        if (!nome) return;
+        const email = emailInput.value.trim() || null;
+        const { error: err } = await sb.from('ospiti').insert({ pr_id: pr.id, nome, email });
+        if (err) { msg.textContent = 'Non sono riuscito a salvare. Riprova.'; return; }
+        showGuests(pr);
+      } } },
+        h('div', { class: 'row' }, nameInput, emailInput, h('button', { type: 'submit' }, 'Aggiungi'))),
+      list.length
+        ? list.map(g => h('div', { class: 'guest' },
+            h('span', { class: 'name' }, g.nome),
+            h('span', { class: 'muted' }, g.email || 'nessuna mail'),
+            h('button', { class: 'ghost', on: { click: async () => {
+              const { error: err } = await sb.from('ospiti').delete().eq('id', g.id);
+              if (err) { msg.textContent = 'Non sono riuscito a rimuovere. Riprova.'; return; }
+              showGuests(pr);
+            } } }, 'Rimuovi')))
+        : h('p', { class: 'muted', style: 'margin:12px 0 0' }, 'Nessun ospite ancora.')),
+    msg);
+}
+
+/* ---------- avvio: ogni cambio di accesso decide cosa mostrare ---------- */
+sb.auth.onAuthStateChange(async (_event, session) => {
+  if (!session) return renderLogin(false);
+  const { data: org, error } = await sb.from('organizzatori').select('user_id').eq('user_id', session.user.id).maybeSingle();
+  if (error) return fail();
+  if (org) return organizer();
+  return prView(session.user);
+});
+</script>
+</body>
+</html>
