@@ -87,7 +87,9 @@ function renderLogin(sent) {
           email,
           options: { emailRedirectTo: window.location.href.split('#')[0] }
         });
-        msg.textContent = error ? 'Non sono riuscito a mandare il link. Riprova.' : 'Ti ho mandato un link di accesso: aprilo dalla mail.';
+        msg.textContent = error
+          ? 'Non sono riuscito a mandare il link: ' + error.message + (error.status === 429 ? ' (troppe richieste: aspetta circa un’ora e riprova)' : '')
+          : 'Ti ho mandato un link di accesso: aprilo dalla mail.';
       } } },
         h('div', { class: 'row' }, emailInput, h('button', { type: 'submit' }, 'Mandami il link')))),
     msg);
