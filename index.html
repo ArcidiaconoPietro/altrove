@@ -15,7 +15,8 @@ body{margin:0;background:var(--bg);color:var(--cream);font-family:Figtree,system
 .word{font-family:Archivo,system-ui,sans-serif;font-weight:900;font-size:64px;letter-spacing:-.045em;line-height:1;margin:0}
 .rule{height:3px;background:var(--cream);margin:10px 0 8px}
 .tag{font-size:17px;font-weight:500;margin:0;opacity:.92}
-h2{font-family:Archivo,system-ui,sans-serif;font-weight:700;font-size:22px;margin:30px 0 8px}
+h2{font-family:Archivo,system-ui,sans-serif;font-weight:700;font-size:22px;margin:28px 0 8px}
+h3{font-family:Archivo,system-ui,sans-serif;font-weight:700;font-size:18px;margin:0 0 6px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-top:12px}
 .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 input[type=text],input[type=email]{flex:1 1 140px;min-width:0;background:transparent;border:1px solid var(--cream2);color:var(--cream);border-radius:10px;padding:12px;font:inherit;font-size:16px}
@@ -25,6 +26,8 @@ button.ghost{background:transparent;color:var(--cream);border:1px solid var(--cr
 .guest{display:flex;align-items:center;gap:8px;padding:10px 0;border-top:1px solid var(--line)}
 .name{flex:1;font-size:17px;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .muted{opacity:.78;font-size:14px}
+.link{font-size:13px;word-break:break-all;margin:6px 0 0;opacity:.95}
+.links{margin-top:10px;display:grid;gap:8px}
 .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px}
 .stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 8px;text-align:center}
 .stat b{display:block;font-family:Archivo,system-ui,sans-serif;font-size:26px;font-weight:900}
@@ -33,6 +36,7 @@ details summary{cursor:pointer;font-family:Archivo,system-ui,sans-serif;font-wei
 .msg{margin:12px 0 0;font-size:14px;min-height:18px}
 .top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:30px}
 .top h2{margin:0}
+.ok{text-align:center;padding:28px 8px}
 </style>
 </head>
 <body>
@@ -52,6 +56,10 @@ const sb = createClient(
   'sb_publishable_eS-0IBWBzGgJMpCZ-EFvlA_0SRsca79'
 );
 const app = document.getElementById('app');
+const params = new URLSearchParams(location.search);
+const T = params.get('t');   // link personale della PR (gestisce la lista)
+const R = params.get('r');   // link referral della PR (si segna in lista)
+const BASE = location.origin + location.pathname;
 
 // h(tag, props, ...children): costruisce il DOM; il testo va sempre come textContent.
 function h(tag, props, ...kids) {
@@ -69,24 +77,142 @@ function h(tag, props, ...kids) {
   return e;
 }
 const stat = (n, label) => h('div', { class: 'stat' }, h('b', {}, String(n)), h('span', {}, label));
-const logout = () => h('button', { class: 'ghost', on: { click: () => sb.auth.signOut() } }, 'Esci');
-const fail = () => app.replaceChildren(h('div', { class: 'card' }, 'Qualcosa è andato storto. Ricarica la pagina.'));
+const fail = (text) => app.replaceChildren(h('div', { class: 'card' }, text || 'Qualcosa è andato storto. Ricarica la pagina.'));
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const linkNode = (label, url) => h('div', { class: 'card', style: 'margin-top:8px' },
+  h('h3', {}, label),
+  h('p', { class: 'link' }, url),
+  h('button', { class: 'ghost', style: 'margin-top:8px', on: { click: async (ev) => {
+    try { await navigator.clipboard.writeText(url); } catch (e) {}
+    ev.currentTarget.textContent = 'Copiato';
+  } } }, 'Copia link'));
 
-/* ---------- accesso con link via mail ---------- */
+/* ---------- PR: gestisce la propria lista con il link personale ---------- */
+async function managePR(token) {
+  async function draw() {
+    const { data, error } = await sb.rpc('lista_pr', { p_token: token });
+    if (error) return fail('Link non valido o scaduto.');
+    if (!data) return fail('Link non valido.');
+    const ospiti = data.ospiti || [];
+    const nameInput = h('input', { type: 'text', placeholder: 'Nome ospite', autocomplete: 'off' });
+    const emailInput = h('input', { type: 'email', placeholder: 'Email ospite', autocomplete: 'off' });
+    const msg = h('p', { class: 'msg' });
+    app.replaceChildren(
+      h('h2', {}, 'Ciao ' + data.nome),
+      h('p', { class: 'muted', style: 'margin:0' }, ospiti.length + ' in lista'),
+      h('div', { class: 'card' },
+        h('form', { on: { submit: async e => {
+          e.preventDefault();
+          const n = nameInput.value.trim();
+          if (!n) return;
+          const { error: err } = await sb.rpc('aggiungi_ospite', { p_token: token, p_nome: n, p_email: emailInput.value.trim() });
+          if (err) { msg.textContent = 'Non sono riuscito a salvare. Riprova.'; return; }
+          draw();
+        } } },
+          h('div', { class: 'row' }, nameInput, emailInput, h('button', { type: 'submit' }, 'Aggiungi'))),
+        ospiti.length
+          ? ospiti.map(g => h('div', { class: 'guest' },
+              h('span', { class: 'name' }, g.nome),
+              h('span', { class: 'muted' }, g.email || 'nessuna mail'),
+              h('button', { class: 'ghost', on: { click: async () => {
+                const { error: err } = await sb.rpc('rimuovi_ospite', { p_token: token, p_id: g.id });
+                if (err) { msg.textContent = 'Non sono riuscito a rimuovere. Riprova.'; return; }
+                draw();
+              } } }, 'Rimuovi')))
+          : h('p', { class: 'muted', style: 'margin:12px 0 0' }, 'Nessun ospite ancora.')),
+      msg);
+  }
+  draw();
+}
+
+/* ---------- referral: la gente si segna in lista ---------- */
+function referral(ref) {
+  const nameInput = h('input', { type: 'text', placeholder: 'Il tuo nome', autocomplete: 'off', required: true });
+  const emailInput = h('input', { type: 'email', placeholder: 'La tua email', autocomplete: 'email' });
+  const msg = h('p', { class: 'msg' });
+  app.replaceChildren(
+    h('div', { class: 'card' },
+      h('p', { style: 'margin:0 0 10px' }, 'Segnati in lista.'),
+      h('form', { on: { submit: async e => {
+        e.preventDefault();
+        const n = nameInput.value.trim();
+        if (!n) return;
+        const { error } = await sb.rpc('iscrivi_ospite', { p_ref: ref, p_nome: n, p_email: emailInput.value.trim() });
+        if (error) { msg.textContent = 'Non sono riuscito a segnarti. Riprova o chiedi alla PR.'; return; }
+        app.replaceChildren(h('div', { class: 'card ok' }, h('h3', {}, 'Sei in lista, ' + n + '.'), h('p', { class: 'muted' }, 'Ci vediamo lì.')));
+      } } },
+        h('div', { class: 'row' }, nameInput, emailInput, h('button', { type: 'submit' }, 'Segnami'))),
+      msg));
+}
+
+/* ---------- ORGANIZZATORE: crea le PR, vede tutto ---------- */
+async function organizer(user) {
+  const { data: org } = await sb.from('organizzatori').select('user_id').eq('user_id', user.id).maybeSingle();
+  if (!org) {
+    app.replaceChildren(h('div', { class: 'card' }, 'Questo account non è organizzatore.',
+      h('p', { style: 'margin:10px 0 0' }, h('button', { class: 'ghost', on: { click: () => sb.auth.signOut() } }, 'Esci'))));
+    return;
+  }
+  const logout = h('button', { class: 'ghost', on: { click: () => sb.auth.signOut() } }, 'Esci');
+  const nameInput = h('input', { type: 'text', placeholder: 'Nome PR (es. Marco)', autocomplete: 'off' });
+  const msg = h('p', { class: 'msg' });
+  const stats = h('div', { class: 'stats' });
+  const list = h('div', {});
+  app.replaceChildren(
+    h('div', { class: 'top' }, h('h2', {}, 'Le tue PR'), logout),
+    h('div', { class: 'card' },
+      h('h3', {}, 'Nuova PR'),
+      h('form', { on: { submit: async e => {
+        e.preventDefault();
+        const n = nameInput.value.trim();
+        if (!n) return;
+        const { error } = await sb.rpc('crea_pr', { p_nome: n });
+        if (error) { msg.textContent = 'Non sono riuscito a creare la PR. Riprova.'; return; }
+        nameInput.value = '';
+        load();
+      } } },
+        h('div', { class: 'row' }, nameInput, h('button', { type: 'submit' }, 'Crea PR'))),
+      msg),
+    stats,
+    list);
+
+  async function load() {
+    const { data, error } = await sb.from('pr').select('id, nome, token, ref, ospiti(id, nome, email)').order('nome');
+    if (error) return fail();
+    const prs = data || [];
+    const totG = prs.reduce((s, p) => s + p.ospiti.length, 0);
+    const totE = prs.reduce((s, p) => s + p.ospiti.filter(g => g.email).length, 0);
+    stats.replaceChildren(stat(prs.length, 'PR'), stat(totG, 'ospiti in lista'), stat(totE, 'con email'));
+    list.replaceChildren(...(prs.length
+      ? prs.map(p => h('div', { class: 'card' },
+          h('h3', {}, p.nome + ' — ' + p.ospiti.length + ' in lista'),
+          h('div', { class: 'links' },
+            linkNode('Link personale (per la PR)', BASE + '?t=' + p.token),
+            linkNode('Link referral (per la gente)', BASE + '?r=' + p.ref)),
+          h('details', { style: 'margin-top:10px' },
+            h('summary', {}, 'Vedi ospiti'),
+            p.ospiti.length
+              ? p.ospiti.map(g => h('div', { class: 'guest' },
+                  h('span', { class: 'name' }, g.nome),
+                  h('span', { class: 'muted' }, g.email || 'nessuna mail')))
+              : h('p', { class: 'muted' }, 'Lista vuota.'))))
+      : [h('p', { class: 'muted', style: 'margin-top:12px' }, 'Nessuna PR ancora. Creala qui sopra.')]));
+  }
+  load();
+}
+
+/* ---------- accesso dell'organizzatore con link via mail ---------- */
 function renderLogin(sent) {
-  const emailInput = h('input', { type: 'email', name: 'email', placeholder: 'La tua email', autocomplete: 'email', required: true });
+  const emailInput = h('input', { type: 'email', placeholder: 'La tua email', autocomplete: 'email', required: true });
   const msg = h('p', { class: 'msg' }, sent ? 'Ti ho mandato un link di accesso: aprilo dalla mail.' : '');
   app.replaceChildren(
     h('div', { class: 'card' },
-      h('p', { style: 'margin:0 0 10px' }, 'Accedi con la tua email per vedere la lista.'),
+      h('p', { style: 'margin:0 0 10px' }, 'Area organizzatore: accedi con la tua email.'),
       h('form', { on: { submit: async e => {
         e.preventDefault();
         const email = emailInput.value.trim();
         if (!email) return;
-        const { error } = await sb.auth.signInWithOtp({
-          email,
-          options: { emailRedirectTo: window.location.href.split('#')[0] }
-        });
+        const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: BASE } });
         msg.textContent = error
           ? 'Non sono riuscito a mandare il link: ' + error.message + (error.status === 429 ? ' (troppe richieste: aspetta circa un’ora e riprova)' : '')
           : 'Ti ho mandato un link di accesso: aprilo dalla mail.';
@@ -95,98 +221,17 @@ function renderLogin(sent) {
     msg);
 }
 
-/* ---------- ORGANIZZATORE: vede tutte le PR e tutti gli ospiti ---------- */
-async function organizer() {
-  const { data, error } = await sb.from('pr').select('id, nome, ospiti(id, nome, email)').order('nome');
-  if (error) return fail();
-  const prs = data || [];
-  const totG = prs.reduce((s, p) => s + p.ospiti.length, 0);
-  const totE = prs.reduce((s, p) => s + p.ospiti.filter(g => g.email).length, 0);
-  app.replaceChildren(
-    h('div', { class: 'top' }, h('h2', {}, 'Tutte le PR'), logout()),
-    h('div', { class: 'stats' }, stat(prs.length, 'PR'), stat(totG, 'ospiti in lista'), stat(totE, 'con email')),
-    ...(prs.length
-      ? prs.map(p => h('div', { class: 'card' },
-          h('details', { open: true },
-            h('summary', {}, `${p.nome} — ${p.ospiti.length} in lista`),
-            p.ospiti.length
-              ? p.ospiti.map(g => h('div', { class: 'guest' },
-                  h('span', { class: 'name' }, g.nome),
-                  h('span', { class: 'muted' }, g.email || 'nessuna mail')))
-              : h('p', { class: 'muted' }, 'Lista vuota.'))))
-      : [h('p', { class: 'muted', style: 'margin-top:12px' }, 'Nessuna PR ancora registrata.')]));
+/* ---------- avvio ---------- */
+if (T) {
+  managePR(T);
+} else if (R) {
+  referral(R);
+} else {
+  sb.auth.onAuthStateChange((_event, session) => {
+    if (!session) return renderLogin(false);
+    organizer(session.user).catch(() => fail());
+  });
 }
-
-/* ---------- PR: vede e modifica solo la propria lista ---------- */
-async function prView(user) {
-  const { data: pr, error } = await sb.from('pr').select('id, nome').eq('id', user.id).maybeSingle();
-  if (error) return fail();
-  if (!pr) return askName(user);
-  return showGuests(pr);
-}
-
-function askName(user) {
-  const nameInput = h('input', { type: 'text', name: 'nome', placeholder: 'Il tuo nome', autocomplete: 'off' });
-  const msg = h('p', { class: 'msg' });
-  app.replaceChildren(
-    h('div', { class: 'top' }, h('h2', {}, 'Benvenuto/a'), logout()),
-    h('div', { class: 'card' },
-      h('p', { style: 'margin:0 0 10px' }, 'Come ti chiami?'),
-      h('form', { on: { submit: async e => {
-        e.preventDefault();
-        const nome = nameInput.value.trim();
-        if (!nome) return;
-        const { error } = await sb.from('pr').insert({ id: user.id, nome });
-        if (error) { msg.textContent = 'Non sono riuscito a salvare. Riprova.'; return; }
-        prView(user);
-      } } },
-        h('div', { class: 'row' }, nameInput, h('button', { type: 'submit' }, 'Entra')))),
-    msg);
-}
-
-async function showGuests(pr) {
-  const { data: guests, error } = await sb.from('ospiti').select('id, nome, email').eq('pr_id', pr.id).order('created_at');
-  if (error) return fail();
-  const nameInput = h('input', { type: 'text', name: 'nome', placeholder: 'Nome ospite', autocomplete: 'off' });
-  const emailInput = h('input', { type: 'email', name: 'email', placeholder: 'Email ospite', autocomplete: 'off' });
-  const msg = h('p', { class: 'msg' });
-  const list = guests || [];
-
-  app.replaceChildren(
-    h('div', { class: 'top' }, h('h2', {}, 'Ciao ' + pr.nome), logout()),
-    h('p', { class: 'muted', style: 'margin:0' }, list.length + ' in lista'),
-    h('div', { class: 'card' },
-      h('form', { on: { submit: async e => {
-        e.preventDefault();
-        const nome = nameInput.value.trim();
-        if (!nome) return;
-        const email = emailInput.value.trim() || null;
-        const { error: err } = await sb.from('ospiti').insert({ pr_id: pr.id, nome, email });
-        if (err) { msg.textContent = 'Non sono riuscito a salvare. Riprova.'; return; }
-        showGuests(pr);
-      } } },
-        h('div', { class: 'row' }, nameInput, emailInput, h('button', { type: 'submit' }, 'Aggiungi'))),
-      list.length
-        ? list.map(g => h('div', { class: 'guest' },
-            h('span', { class: 'name' }, g.nome),
-            h('span', { class: 'muted' }, g.email || 'nessuna mail'),
-            h('button', { class: 'ghost', on: { click: async () => {
-              const { error: err } = await sb.from('ospiti').delete().eq('id', g.id);
-              if (err) { msg.textContent = 'Non sono riuscito a rimuovere. Riprova.'; return; }
-              showGuests(pr);
-            } } }, 'Rimuovi')))
-        : h('p', { class: 'muted', style: 'margin:12px 0 0' }, 'Nessun ospite ancora.')),
-    msg);
-}
-
-/* ---------- avvio: ogni cambio di accesso decide cosa mostrare ---------- */
-sb.auth.onAuthStateChange(async (_event, session) => {
-  if (!session) return renderLogin(false);
-  const { data: org, error } = await sb.from('organizzatori').select('user_id').eq('user_id', session.user.id).maybeSingle();
-  if (error) return fail();
-  if (org) return organizer();
-  return prView(session.user);
-});
 </script>
 </body>
 </html>
