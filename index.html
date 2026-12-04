@@ -221,10 +221,22 @@ async function organizer(user) {
 /* ---------- accesso dell'organizzatore con link via mail ---------- */
 function renderLogin(sent) {
   const emailInput = h('input', { type: 'email', placeholder: 'La tua email', autocomplete: 'email', required: true });
+  const passInput = h('input', { type: 'password', placeholder: 'Password', autocomplete: 'current-password' });
   const msg = h('p', { class: 'msg' }, sent ? 'Ti ho mandato un link di accesso: aprilo dalla mail.' : '');
   app.replaceChildren(
     h('div', { class: 'card' },
-      h('p', { style: 'margin:0 0 10px' }, 'Area organizzatore: accedi con la tua email.'),
+      h('p', { style: 'margin:0 0 10px' }, 'Area organizzatore.'),
+      h('form', { on: { submit: async e => {
+        e.preventDefault();
+        const email = emailInput.value.trim();
+        const password = passInput.value;
+        if (!email || !password) return;
+        const { error } = await sb.auth.signInWithPassword({ email, password });
+        if (error) msg.textContent = 'Email o password non corrette.';
+      } } },
+        h('div', { class: 'row' }, emailInput, passInput, h('button', { type: 'submit' }, 'Entra')))),
+    h('div', { class: 'card' },
+      h('p', { style: 'margin:0 0 10px' }, 'Oppure ricevi un link via mail:'),
       h('form', { on: { submit: async e => {
         e.preventDefault();
         const email = emailInput.value.trim();
@@ -234,7 +246,7 @@ function renderLogin(sent) {
           ? 'Non sono riuscito a mandare il link: ' + error.message + (error.status === 429 ? ' (troppe richieste: aspetta circa un’ora e riprova)' : '')
           : 'Ti ho mandato un link di accesso: aprilo dalla mail.';
       } } },
-        h('div', { class: 'row' }, emailInput, h('button', { type: 'submit' }, 'Mandami il link')))),
+        h('div', { class: 'row' }, h('button', { type: 'submit' }, 'Mandami il link')))),
     msg);
 }
 
